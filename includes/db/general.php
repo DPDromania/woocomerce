@@ -98,6 +98,7 @@ class DBGeneral
             'max_weight'             => '31.5',
             'max_weight_automat'     => '20',
             'show_office_selection'  => '0',
+            'map_dpd_only'           => '0',
             'use_default_weight'     => '1',
             'default_weight'         => '1',
             'county_before_city'     => '0',

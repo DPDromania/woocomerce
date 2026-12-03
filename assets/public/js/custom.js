@@ -63,6 +63,69 @@ function dpdroResolveFieldPostcode(responsePostcode, requestPostcode, countryId)
     return fromRequest === '-1' ? '' : fromRequest;
 }
 
+/**
+ * Whether a WooCommerce shipping method / rate id is a DPD RO service. DPD
+ * methods are registered as "dpdro_shipping_<serviceId>"; rate ids may add
+ * ":<instance>".
+ */
+function dpdroIsDpdShippingMethod(methodId) {
+    return /^(dpdro_shipping_|shipping_dpd_)/.test(String(methodId == null ? '' : methodId));
+}
+
+/**
+ * Shipping method selected in Block checkout, read from the wc/store/cart store.
+ * Returns '' when no method is selected, and null while it cannot be known
+ * (store not ready, rates or address being updated).
+ */
+function dpdroBlocksSelectedShippingMethod(cartStore) {
+    if (!cartStore || typeof cartStore.getShippingRates !== 'function') {
+        return null;
+    }
+    if ((typeof cartStore.isShippingRateBeingSelected === 'function' && cartStore.isShippingRateBeingSelected()) ||
+        (typeof cartStore.isCustomerDataUpdating === 'function' && cartStore.isCustomerDataUpdating())) {
+        return null;
+    }
+    const packages = cartStore.getShippingRates() || [];
+    for (let i = 0; i < packages.length; i++) {
+        const rates = packages[i].shipping_rates || [];
+        for (let j = 0; j < rates.length; j++) {
+            if (rates[j].selected) {
+                return String(rates[j].method_id || rates[j].rate_id || '');
+            }
+        }
+    }
+    return '';
+}
+
+/**
+ * "Show the offices map only for DPD services": what to do for the selected
+ * shipping method. Returns null (change nothing) while the method is unknown.
+ * The map is shown only for a DPD service. A selected pickup point is cleared
+ * only when another method is actually selected - never while no method is
+ * selected yet - so it does not reach an order shipped by someone else.
+ */
+function dpdroMapState(methodId, hasPickup) {
+    if (methodId === null || typeof methodId === 'undefined') {
+        return null;
+    }
+    const show = dpdroIsDpdShippingMethod(methodId);
+    return { show: show, clear: !show && methodId !== '' && !!hasPickup };
+}
+
+/**
+ * DPD office-locator URL centred on a postcode and/or city name (used when the
+ * city lookup gives no DPD site id). Values are URL-encoded; the '-1' postcode
+ * sentinel and missing values are sent empty, never as "-1" or "undefined".
+ */
+function dpdroOfficeMapUrl(countryId, postcode, siteName) {
+    const pc = String(postcode == null ? '' : postcode).trim();
+    const city = String(siteName == null ? '' : siteName).trim();
+    return 'https://services.dpd.ro/office_locator_widget_v3/office_locator.php?lang=en&showAddressForm=0&showOfficesList=0&siteID=&selectOfficeButtonCaption=Select this office'
+        + '&countryId=' + countryId
+        + '&postCode=' + encodeURIComponent(pc === '-1' ? '' : pc)
+        + '&siteName=' + encodeURIComponent(city);
+}
+
 (function ($) {
 
     const checkoutSteps = ['billing', 'shipping'];
@@ -201,8 +264,14 @@ function dpdroResolveFieldPostcode(responsePostcode, requestPostcode, countryId)
                     });
                 }
 
-                dpdroLog(LOGS_ENABLED, "update-session", "City changed, not reloading widget with step", step);
-                //reloadWidget(step, self);
+                // With the city dropdown on, city-select.js reloads the map (and sets the
+                // postcode) itself. Without it nothing else does, so move the map to the
+                // typed city here - but leave the postcode the customer typed alone.
+                if (String(dpdRoGeneral.cityDropdown) !== '1') {
+                    reloadWidget(step, $(this), null, { keepPostcode: true });
+                } else {
+                    dpdroLog(LOGS_ENABLED, "update-session", "City changed, city-select.js reloads the widget, step", step);
+                }
             });
 
             //classic for postcode
@@ -212,7 +281,10 @@ function dpdroResolveFieldPostcode(responsePostcode, requestPostcode, countryId)
                 $('.js-dpdro-offices-name').val(dpdRoGeneral.textNoOfficeSelected);
                 $('.js-dpdro-offices-type').val('');
                 $('body').trigger('update_checkout');
-                reloadWidget(step, self);
+                // The customer typed this postcode: move the map, but never overwrite
+                // it with the lookup result (an unknown postcode came back as "" and
+                // emptied the field when it lost focus).
+                reloadWidget(step, self, null, { keepPostcode: true });
             });
 
             //blocks for postcode
@@ -243,7 +315,8 @@ function dpdroResolveFieldPostcode(responsePostcode, requestPostcode, countryId)
                 $('[id="' + step + '-pickup"]').val(null).trigger('change');
                 $('.js-dpdro-offices-name').val(dpdRoGeneral.textNoOfficeSelected);
                 $('.js-dpdro-offices-type').val('');
-                reloadWidget(step, self);
+                // Same as classic: keep the postcode the customer typed.
+                reloadWidget(step, self, null, { keepPostcode: true });
             });
 
 
@@ -302,6 +375,70 @@ function dpdroResolveFieldPostcode(responsePostcode, requestPostcode, countryId)
             $('body').trigger('update_checkout');
             }
         });
+
+        // "Show the offices map only for DPD services" (Advanced settings).
+        if (String(dpdRoGeneral.mapDpdOnly) === '1') {
+            $('<style id="dpdro-map-dpd-only">body.dpdro-map-hidden .dpdro-offices-map,body.dpdro-map-hidden .js-dpdro-offices-map{display:none !important;}</style>').appendTo('head');
+
+            const selectedShippingMethod = function () {
+                if (window.isBlocksCheckout) {
+                    const store = (window.wp && wp.data && typeof wp.data.select === 'function') ? wp.data.select('wc/store/cart') : null;
+                    return dpdroBlocksSelectedShippingMethod(store);
+                }
+                const $method = $('input[name^="shipping_method"]:checked, input[type="hidden"][name^="shipping_method"], select[name^="shipping_method"]').first();
+                return $method.length ? String($method.val() || '') : '';
+            };
+
+            const selectedPickupId = function () {
+                if (window.isBlocksCheckout) {
+                    return $('[id="shipping-dpdro-pickup_id"]').val() || $('[id="billing-dpdro-pickup_id"]').val() || '';
+                }
+                return $('[name="billing_pickup"]').val() || $('[name="shipping_pickup"]').val() || '';
+            };
+
+            const clearPickup = function () {
+                if (window.isBlocksCheckout) {
+                    // Resets the map state and the Block checkout fields; the pickup id
+                    // change handler above then clears the session and recalculates.
+                    if (typeof window.dpdroResetPickup === 'function') {
+                        window.dpdroResetPickup();
+                    } else {
+                        $('[id="shipping-dpdro-pickup_name"], [id="shipping-dpdro-pickup_type"]').val('');
+                        $('[id="shipping-dpdro-pickup_id"]').val('').trigger('change');
+                    }
+                    return;
+                }
+                $('[name="billing_pickup"], [name="shipping_pickup"], [name="billing_pickup_type"]').val('');
+                $('.js-dpdro-offices-name').val('');
+                $('body').trigger('update_checkout');
+            };
+
+            const applyMapVisibility = function () {
+                const state = dpdroMapState(selectedShippingMethod(), selectedPickupId() !== '');
+                if (!state) {
+                    return;
+                }
+                document.body.classList.toggle('dpdro-map-hidden', !state.show);
+                if (state.clear) {
+                    clearPickup();
+                }
+            };
+
+            applyMapVisibility();
+            $(document.body).on('updated_checkout', applyMapVisibility);
+            $(document).on('change', 'input[name^="shipping_method"], select[name^="shipping_method"]', applyMapVisibility);
+            if (window.isBlocksCheckout && window.wp && wp.data && typeof wp.data.subscribe === 'function') {
+                let lastMethod;
+                wp.data.subscribe(function () {
+                    const method = selectedShippingMethod();
+                    if (method === null || method === lastMethod) {
+                        return;
+                    }
+                    lastMethod = method;
+                    applyMapVisibility();
+                });
+            }
+        }
 
 
 
@@ -432,7 +569,14 @@ function dpdroResolveFieldPostcode(responsePostcode, requestPostcode, countryId)
         return true;
     }
 
-    window.reloadWidget = function reloadWidget(step, self, postcodeOverride = null)
+    // City as typed in the checkout form for this step.
+    function typedCityName(step) {
+        return window.isBlocksCheckout
+            ? ($('[id="' + step + '-city"]').val() || '')
+            : ($('[name="' + step + '_city"]').val() || '');
+    }
+
+    window.reloadWidget = function reloadWidget(step, self, postcodeOverride = null, options = {})
     {
         dpdroLog(LOGS_ENABLED, 'widget', 'reload widget step', step);
         dpdroLog(LOGS_ENABLED, 'widget', 'self', self);
@@ -526,7 +670,7 @@ function dpdroResolveFieldPostcode(responsePostcode, requestPostcode, countryId)
                     dpdroLog(LOGS_ENABLED, "widget", 'Postcode from response:', response[0].postcode);
                 }
 
-                if (response.length > 0) {
+                if (response.length > 0 && !options.keepPostcode) {
                     let newPc = String(response[0].postcode ?? '').trim();
 
                     // Classic checkout
@@ -578,17 +722,7 @@ function dpdroResolveFieldPostcode(responsePostcode, requestPostcode, countryId)
                     if (response[0].siteId != '') {
                         var officeMap = 'https://services.dpd.ro/office_locator_widget_v3/office_locator.php?lang=en&showAddressForm=0&showOfficesList=0&siteID=' + response[0].siteId + '&selectOfficeButtonCaption=Select this office' + '&countryId=' + countryId;
                     } else {
-
-                        if(postcode == -1) {
-                            postcode = '';
-                        }
-                        if (!window.isBlocksCheckout) {
-                            var siteName = $('[name="' + step + '_city"]').val();
-                        } else {
-                            var siteName = $('[id="' + step + '-city"]').val();
-                        }
-                        dpdroLog(LOGS_ENABLED, "widget", 'siteName:', siteName);
-                        var officeMap = 'https://services.dpd.ro/office_locator_widget_v3/office_locator.php?lang=en&showAddressForm=0&showOfficesList=0&siteID=&selectOfficeButtonCaption=Select this office' + '&countryId=' + countryId + "&postCode=" + postcode + "&siteName=" + siteName;
+                        var officeMap = dpdroOfficeMapUrl(countryId, postcode, typedCityName(step));
                     }
                     dpdroLog(LOGS_ENABLED, "widget", officeMap);
                     dpdroLog(LOGS_ENABLED, "widget", response);
@@ -596,17 +730,11 @@ function dpdroResolveFieldPostcode(responsePostcode, requestPostcode, countryId)
                         $('#frameOfficeLocator').attr('src', officeMap);
                     }
                 } else {
-
-                   if(postcode == -1) {
-                       postcode = '';
-                   }
-                    if (!window.isBlocksCheckout) {
-                        let siteName = $('[name="' + step + '_city"]').val();
-                    } else {
-                        let siteName = $('[id="' + step + '-city"]').val();
-                    }
-                    dpdroLog(LOGS_ENABLED, "widget", 'siteName:', siteName);
-                    var officeMap = 'https://services.dpd.ro/office_locator_widget_v3/office_locator.php?lang=en&showAddressForm=0&showOfficesList=0&siteID=&selectOfficeButtonCaption=Select this office' + '&countryId=' + countryId + "&postCode=" + postcode + "&siteName=" + siteName;
+                    // No city match (common when the city is typed freely, without the
+                    // city dropdown): centre the map on what the customer typed.
+                    // (siteName used to be declared with `let` inside if/else, so the URL
+                    // got "siteName=undefined" and the map ignored the typed city.)
+                    var officeMap = dpdroOfficeMapUrl(countryId, postcode, typedCityName(step));
                     dpdroLog(LOGS_ENABLED, "widget", officeMap);
                     if ($('#frameOfficeLocator').length) {
                         $('#frameOfficeLocator').attr('src', officeMap);

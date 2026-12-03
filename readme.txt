@@ -1,3 +1,8 @@
+v3.3.15
+New Advanced setting "Show the offices map only for DPD services" (off by default): when checked, the checkout offices map is shown only while a DPD RO shipping service is selected, and a selected office/locker is cleared when the customer switches to another shipping method. Leave it off if you deliver to DPD lockers with other shipping methods (e.g. Flat rate).
+Offices map follows the typed city and postcode when the city dropdown is off: the map is centred on the typed city when the city lookup finds no match (it was sent as "undefined"), and Block checkout moves the map when the city is typed.
+The postcode typed by the customer is no longer cleared (or replaced with the city's main postcode) when the field loses focus; postcodes missing from the DPD city list, e.g. 110171, were emptied.
+
 v3.3.14
 Fixed DPD shipping services not loading on 3.3.12 - 3.3.13: from the day after the update the daily API cache folder could not be created (WordPress refuses folder paths containing "../"), so every DPD API request returned nothing.
 Orders with a DPD locker/office no longer ask for address validation in "Create shipment": the modal shows the pickup point (with "Change office") instead. Block checkout orders are now stored as pickup orders with the locker id and name; orders placed before this version are recognised too.

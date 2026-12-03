@@ -278,6 +278,31 @@
         });
     }
 
+    // Clear the selected pickup point. Used by custom.js when the map is hidden
+    // because a non-DPD shipping method was selected ("map only for DPD
+    // services" setting). dpdroLast must be reset too, or the next re-render
+    // would write the old pickup point back into the fields.
+    window.dpdroResetPickup = function () {
+        dpdroLast = { id: '', name: '', type: '' };
+        const host = q('.dpdro-offices-map');
+        if (host) {
+            const nameEl   = q('.js-dpdro-offices-name', host);
+            const typeEl   = q('#billing_pickup_type', host);
+            const pickupEl = q('#shipping_pickup', host);
+            const billEl   = q('#billing_pickup', host);
+            if (nameEl)   nameEl.value = '';
+            if (typeEl)   typeEl.value = '';
+            if (pickupEl) pickupEl.value = '';
+            if (billEl)   billEl.value = '';
+        }
+        const shipping = q('#shipping.wc-block-components-address-form');
+        if (shipping) setApiFields(shipping, dpdroLast);
+        // A separate billing address carries the same fields; the server falls
+        // back to them, so they must not keep the old pickup point either.
+        const billing = q('#billing.wc-block-components-address-form');
+        if (billing) setApiFields(billing, dpdroLast);
+    };
+
     // --- boot ------------------------------------------------------------------
     ready(() => {
         bindMessageOnce();

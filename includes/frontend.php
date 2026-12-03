@@ -550,7 +550,11 @@ class Frontend
                 $data = array(
                     'textNoOfficeSelected' => __('No office selected', 'dpdro'),
                     'noneSearchCity'       => wp_create_nonce('dpdro_search_city'),
-                    'mapEnabled' => $settings['show_office_selection']
+                    'mapEnabled' => $settings['show_office_selection'],
+                    // Show the offices map only while a DPD RO service is selected.
+                    'mapDpdOnly' => isset($settings['map_dpd_only']) ? $settings['map_dpd_only'] : '0',
+                    // Without the city dropdown, custom.js moves the map when the city is typed.
+                    'cityDropdown' => isset($settings['city_dropdown']) ? $settings['city_dropdown'] : '0',
                 );
                 wp_localize_script('dpdro-script', 'dpdRoGeneral', $data);
                 wp_localize_script( 'dpdro-script', 'dpdRo', array( 'ajaxurl' => admin_url( 'admin-ajax.php' ) ) );

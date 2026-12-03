@@ -636,6 +636,22 @@ global $wp_version;
                         </div>
                         <hr>
                         <div class="d-field">
+                            <label for="d-setting-advanced-map-dpd-only"><?php _e('Show the offices map only for DPD services', 'dpdro'); ?>:</label>
+                            <div class="d-field-list">
+                                <ul>
+                                    <li class="d-checkbox">
+                                        <?php if (isset($dataSettings['map_dpd_only']) && $dataSettings['map_dpd_only'] == '1') : ?>
+                                            <input class="js-d-setting" id="d-setting-advanced-map-dpd-only" type="checkbox" name="map_dpd_only" value="1" checked />
+                                        <?php else : ?>
+                                            <input class="js-d-setting" id="d-setting-advanced-map-dpd-only" type="checkbox" name="map_dpd_only" value="1" />
+                                        <?php endif ?>
+                                        <label for="d-setting-advanced-map-dpd-only"><?php _e('If it is checked, the offices map is shown at checkout only when a DPD RO shipping service is selected, and a selected office is cleared when the customer switches to another shipping method. Leave it unchecked if you deliver to DPD lockers with other shipping methods (e.g. Flat rate).', 'dpdro') ?></label>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        <hr>
+                        <div class="d-field">
                             <label for="d-setting-advanced-use-default-weight"><?php _e('Use default weight', 'dpdro'); ?>:</label>
                             <div class="d-field-list">
                                 <ul>
