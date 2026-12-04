@@ -407,9 +407,47 @@ jQuery(function ($) {
         };
     }
 
+    // Block checkout: the original city <input> elements that cityToSelect()
+    // replaced with a <select>, by element id. React owns those nodes: only they
+    // send what the customer types to the checkout store.
+    var blocksOriginalCity = {};
+
+    /**
+     * Block checkout: put the original React city input (and its label) back in
+     * place of the DPD city <select>. A freshly created <input> is not known to
+     * React, so a city typed into it (e.g. after switching from Romania to
+     * Germany) never reached the store and the order had no city.
+     * Returns true when the original input was restored.
+     */
+    function restoreBlocksCityInput($citybox) {
+        var id = $citybox.attr('id');
+        var saved = id ? blocksOriginalCity[id] : null;
+        if (!saved) {
+            return false;
+        }
+        delete blocksOriginalCity[id];
+
+        var $main = $citybox.closest('.wc-block-components-address-form__city');
+        if (!$main.length || !document.body.contains($main[0])) {
+            return false;
+        }
+
+        $citybox.parent().find('.select2-container').remove();
+        var $added = $main.children('.wc-blocks-components-select');
+        $main.prepend(saved.label ? [saved.input, saved.label] : [saved.input]);
+        $added.remove();
+        $citybox.remove();
+        saved.input.disabled = false;
+        return true;
+    }
+
     function cityToInput($citybox) {
         if ($citybox.is('input')) {
             $citybox.prop('disabled', false);
+            return;
+        }
+
+        if (restoreBlocksCityInput($citybox)) {
             return;
         }
 
@@ -458,6 +496,14 @@ jQuery(function ($) {
         cityLoaded = true;
         var value = $citybox.val();
         if ($citybox.is('input')) {
+            // Block checkout: keep the React-owned input so cityToInput() can put it back.
+            var $blocksField = $citybox.closest('.wc-block-components-address-form__city');
+            if ($blocksField.length && $citybox.attr('id')) {
+                blocksOriginalCity[$citybox.attr('id')] = {
+                    input: $citybox[0],
+                    label: $blocksField.find('label[for="' + $citybox.attr('id') + '"]')[0] || null
+                };
+            }
             var input_name = $citybox.attr('name'),
                 input_id = $citybox.attr('id'),
                 placeholder = $citybox.attr('placeholder'),
@@ -515,7 +561,9 @@ jQuery(function ($) {
             return;
         }
 
-        const $label = $main.find('label[for="' +input_id + '"]');
+        // ($citybox id, not input_id: input_id is only set when an input was replaced,
+        // so on a second county change the label was lost.)
+        const $label = $main.find('label[for="' + $citybox.attr('id') + '"]');
 
         // Avoid double-wrapping
         if ($main.children('.dpd-city-wrapper').length) return;

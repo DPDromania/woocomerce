@@ -1,3 +1,6 @@
+v3.3.16
+Block checkout with "Use city dropdown": after switching from Romania to another country (e.g. Germany), the city typed by the customer is saved with the order again. The city field was replaced with a new text field that WooCommerce did not know about, so the city never reached the order and the "City" label disappeared. The "City" label is also kept when the county is changed more than once.
+
 v3.3.15
 New Advanced setting "Show the offices map only for DPD services" (off by default): when checked, the checkout offices map is shown only while a DPD RO shipping service is selected, and a selected office/locker is cleared when the customer switches to another shipping method. Leave it off if you deliver to DPD lockers with other shipping methods (e.g. Flat rate).
 Offices map follows the typed city and postcode when the city dropdown is off: the map is centred on the typed city when the city lookup finds no match (it was sent as "undefined"), and Block checkout moves the map when the city is typed.
